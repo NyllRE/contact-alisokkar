@@ -1,0 +1,10 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "spyglass": {
+      "type": "local",
+      "command": ["npx", "nuxt-spyglass-mcp", "/home/nyll/Development/contact-alisokkar/.data/spyglass/logs.ndjson"],
+      "enabled": true
+    }
+  }
+}

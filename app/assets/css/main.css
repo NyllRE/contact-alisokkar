@@ -1,0 +1,92 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+@theme static {
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-display: 'Cinzel', serif;
+
+  --color-green-50: #EFFDF5;
+  --color-green-100: #D9FBE8;
+  --color-green-200: #B3F5D1;
+  --color-green-300: #75EDAE;
+  --color-green-400: #00DC82;
+  --color-green-500: #00C16A;
+  --color-green-600: #00A155;
+  --color-green-700: #007F45;
+  --color-green-800: #016538;
+  --color-green-900: #0A5331;
+  --color-green-950: #052E16;
+}
+
+:root {
+  /* Lab room atmosphere — dark forest green base */
+  --lab-bg: oklch(0.18 0.03 160);
+  --lab-bg-deep: oklch(0.12 0.04 165);
+  --lab-bg-teal: oklch(0.16 0.05 190);
+  --lab-surface: oklch(0.22 0.03 160);
+  --lab-surface-light: oklch(0.26 0.04 160);
+  --lab-border: oklch(0.32 0.04 160 / 0.4);
+
+  /* Flask liquid — reactive, tuned by eye */
+  --liquid-base: oklch(0.45 0.09 180);
+  --liquid-deep: oklch(0.30 0.08 175);
+  --liquid-indigo: oklch(0.55 0.14 270);
+  --liquid-rose: oklch(0.62 0.16 10);
+  --liquid-idle: oklch(0.34 0.07 165);
+
+  /* Interactive accents */
+  --accent-indigo: oklch(0.68 0.16 275);
+  --accent-rose: oklch(0.72 0.18 12);
+  --accent-green: oklch(0.72 0.15 160);
+
+  /* Text */
+  --text-muted: oklch(0.62 0.03 160);
+  --text-bright: oklch(0.92 0.04 160);
+  --text-dim: oklch(0.48 0.03 160);
+
+  /* Glass */
+  --glass-tint: oklch(0.70 0.06 180 / 0.08);
+  --glass-rim: oklch(0.80 0.08 180 / 0.25);
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--lab-bg);
+  color: var(--text-bright);
+  font-family: var(--font-sans);
+  font-weight: 300;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  background:
+    radial-gradient(ellipse at 30% 20%, var(--lab-bg-teal) 0%, transparent 55%),
+    radial-gradient(ellipse at 70% 80%, oklch(0.15 0.05 170) 0%, transparent 60%),
+    linear-gradient(135deg, var(--lab-bg-deep) 0%, var(--lab-bg) 50%, var(--lab-bg-deep) 100%);
+  background-attachment: fixed;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+::selection {
+  background: var(--accent-indigo);
+  color: var(--lab-bg-deep);
+}
+
+/* Scrollbars hidden — the page is an explorable canvas, not a document */
+::-webkit-scrollbar {
+  display: none;
+}
+
+html {
+  scrollbar-width: none;
+}
