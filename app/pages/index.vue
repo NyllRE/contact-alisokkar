@@ -32,6 +32,7 @@ import { contacts } from '~/data/contacts'
   background: transparent;
   z-index: 1;
   pointer-events: none;
+  touch-action: none;
 }
 
 .lab-text {

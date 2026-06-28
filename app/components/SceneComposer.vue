@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import * as THREE from 'three'
+import { Howl } from 'howler'
 import faceUrl from '~/assets/textures/face/me-but-ai-transparent.png'
 import noiseGlsl from '~/shaders/noise.glsl?raw'
 import liquidVert from '~/shaders/liquid.vert?raw'
@@ -17,9 +18,23 @@ const RAINBOW_COLORS: Array<[number, number, number]> = [
 ]
 const BASE_COLOR: [number, number, number] = [0.15, 0.35, 0.30]
 const IDLE_COLOR: [number, number, number] = [0.12, 0.28, 0.22]
+const isMobile = window.matchMedia('(max-width: 768px)').matches || (navigator.maxTouchPoints || 0) > 1
+
 const FACE_Y = 0
-const LAB_START_Y = -7.0
-const LAB_SPACING = 6.5
+const FACE_SCALE = isMobile ? 1.875 : 3.0
+const PLANE_SCALE = isMobile ? 1.875 : 2.0
+const GAP_SCALE = isMobile ? 1.875 : 5.0
+const LAB_START_Y = isMobile ? -6.0 : -7.0
+const LAB_SPACING = 1.3 * GAP_SCALE
+const CAM_Z = 14
+const FACE_W = 3.0 * FACE_SCALE
+const FACE_H = 3.75 * FACE_SCALE
+const PLANE_W = 2.6 * PLANE_SCALE
+const PLANE_H = 1.0 * PLANE_SCALE
+const BLOB_W = 4.5 * FACE_SCALE
+const BLOB_H = 5.5 * FACE_SCALE
+
+const dpr = isMobile ? Math.min(devicePixelRatio, 1.5) : Math.min(devicePixelRatio, 2)
 
 interface LabPlane {
   mesh: THREE.Mesh
@@ -34,10 +49,7 @@ interface LabPlane {
 
 const container = ref<HTMLElement | null>(null)
 const isMuted = ref(true)
-
-const isMobile = window.matchMedia('(max-width: 768px)').matches || (navigator.maxTouchPoints || 0) > 1
-
-const dpr = isMobile ? Math.min(devicePixelRatio, 1.5) : Math.min(devicePixelRatio, 2)
+const initiated = ref(false)
 let renderer: THREE.WebGLRenderer
 let scene3D: THREE.Scene
 let cam3D: THREE.PerspectiveCamera
@@ -74,129 +86,103 @@ let boostSmoothed = 0
 let lastWheelTime = 0
 let snapping = false
 let snapTarget = 0
+let touchStartY = 0
+let isTouchScrolling = false
 
 let rainbowTimer = 0, rainbowActive = false
-let crystallizeTimer = 0, crystallizeActive = false
-let wasIdle = false
-let bubbleTimer = 0, bubbleActive = false
-let inswipeTimer = 0, inswipeActive = false, inswipeBuffer = ''
 let earthquakeActive = false
 let lastAngle = 0, angleAccum = 0
 let dirChanges = 0, dirChangeDecay = 0, lastDirX = 0, lastDirY = 0
 
-let audioCtx: AudioContext | null = null
-let masterGain: GainNode | null = null
-
-function ensureAudio() {
-  if (!audioCtx) {
-    audioCtx = new AudioContext()
-    masterGain = audioCtx.createGain()
-    masterGain.connect(audioCtx.destination)
-  }
-  if (audioCtx.state === 'suspended') audioCtx.resume()
-}
-
-function playNoiseBurst(d: number, lo: number, hi: number, type: OscillatorType, g: number) {
-  if (!audioCtx || !masterGain) return
-  const t = audioCtx.currentTime
-  const o = audioCtx.createOscillator()
-  const gn = audioCtx.createGain()
-  o.type = type
-  o.frequency.setValueAtTime(hi, t)
-  o.frequency.exponentialRampToValueAtTime(lo, t + d)
-  gn.gain.setValueAtTime(0, t)
-  gn.gain.linearRampToValueAtTime(g, t + 0.02)
-  gn.gain.exponentialRampToValueAtTime(0.001, t + d)
-  o.connect(gn)
-  gn.connect(masterGain)
-  o.start(t)
-  o.stop(t + d)
-}
-
-function playChime(freqs: number[], dur: number) {
-  if (!audioCtx || !masterGain) return
-  const t = audioCtx.currentTime
-  for (let i = 0; i < freqs.length; i++) {
-    const o = audioCtx.createOscillator()
-    const gn = audioCtx.createGain()
-    o.type = 'sine'
-    o.frequency.value = freqs[i]!
-    const st = t + i * 0.12
-    gn.gain.setValueAtTime(0, st)
-    gn.gain.linearRampToValueAtTime(0.15, st + 0.03)
-    gn.gain.exponentialRampToValueAtTime(0.001, st + dur)
-    o.connect(gn)
-    gn.connect(masterGain)
-    o.start(st)
-    o.stop(st + dur)
-  }
-}
-
-function playEffect(name: string) {
-  if (isMuted.value) return
-  ensureAudio()
-  if (!audioCtx || !masterGain) return
-  const t = audioCtx.currentTime
-  switch (name) {
-    case 'crack':
-      playNoiseBurst(0.3, 400, 3000, 'square', 0.2)
-      playNoiseBurst(0.15, 200, 1500, 'sawtooth', 0.15)
-      break
-    case 'rainbow':
-      playChime([523, 659, 784, 1047, 1319, 1568], 1.5)
-      break
-    case 'crystallize':
-      playChime([880, 1100, 1320], 2.0)
-      break
-    case 'bubble':
-      for (let i = 0; i < 8; i++) {
-        const o = audioCtx.createOscillator()
-        const gn = audioCtx.createGain()
-        o.type = 'sine'
-        o.frequency.value = 300 + Math.random() * 400
-        const st = t + i * 0.15
-        gn.gain.setValueAtTime(0, st)
-        gn.gain.linearRampToValueAtTime(0.08, st + 0.02)
-        gn.gain.exponentialRampToValueAtTime(0.001, st + 0.3)
-        o.connect(gn)
-        gn.connect(masterGain!)
-        o.start(st)
-        o.stop(st + 0.3)
-      }
-      break
-    case 'inswipe':
-      playChime([1200, 1400, 1200], 0.4)
-      break
-    case 'earthquake': {
-      if (!audioCtx || !masterGain) break
-      const bs = audioCtx.sampleRate * 2
-      const buf = audioCtx.createBuffer(1, bs, audioCtx.sampleRate)
-      const d = buf.getChannelData(0)
-      for (let i = 0; i < bs; i++) d[i] = (Math.random() * 2 - 1) * 0.15
-      const src = audioCtx.createBufferSource()
-      src.buffer = buf
-      src.loop = true
-      const flt = audioCtx.createBiquadFilter()
-      flt.type = 'lowpass'
-      flt.frequency.value = 200
-      const gn = audioCtx.createGain()
-      gn.gain.setValueAtTime(0, t)
-      gn.gain.linearRampToValueAtTime(0.12, t + 0.1)
-      gn.gain.exponentialRampToValueAtTime(0.001, t + 2.0)
-      src.connect(flt)
-      flt.connect(gn)
-      gn.connect(masterGain)
-      src.start(t)
-      src.stop(t + 2.0)
-      break
-    }
-  }
+function initiate() {
+  initiated.value = true
+  isMuted.value = false
+  startAmbience()
 }
 
 function toggleSound() {
   isMuted.value = !isMuted.value
-  if (!isMuted.value) ensureAudio()
+  if (!isMuted.value) {
+    startAmbience()
+  } else {
+    stopAmbience()
+  }
 }
+
+/* ── Howler-based sound effects ── */
+
+const interactionSrcs = ['/effects/interaction.mp3', '/effects/interaction-2.mp3']
+
+let ambienceA: Howl | null = null
+let ambienceB: Howl | null = null
+let currentAmbience: Howl | null = null
+let ambienceCrossTimer: ReturnType<typeof setTimeout> | null = null
+const AMBIENCE_VOL = 0.35
+
+function startAmbience() {
+  if (isMuted.value) return
+  stopAmbience()
+  ambienceA = new Howl({ src: ['/effects/ambience.mp3'], loop: false, volume: 0, preload: true })
+  ambienceB = new Howl({ src: ['/effects/ambience.mp3'], loop: false, volume: 0, preload: true })
+  currentAmbience = ambienceA
+  currentAmbience.volume(AMBIENCE_VOL)
+  currentAmbience.play()
+  scheduleAmbienceCrossfade()
+}
+
+function stopAmbience() {
+  if (ambienceCrossTimer) { clearTimeout(ambienceCrossTimer); ambienceCrossTimer = null }
+  ambienceA?.stop(); ambienceA?.unload(); ambienceA = null
+  ambienceB?.stop(); ambienceB?.unload(); ambienceB = null
+  currentAmbience = null
+}
+
+function scheduleAmbienceCrossfade() {
+  if (!currentAmbience || isMuted.value) return
+  const dur = currentAmbience.duration()
+  const fadeAt = Math.max(0, dur - 5)
+  ambienceCrossTimer = setTimeout(() => {
+    if (!currentAmbience || isMuted.value) return
+    const next = currentAmbience === ambienceA ? ambienceB! : ambienceA!
+    next.volume(0)
+    next.seek(0)
+    next.play()
+    currentAmbience.fade(AMBIENCE_VOL, 0, 5000)
+    next.fade(0, AMBIENCE_VOL, 5000)
+    const old = currentAmbience
+    currentAmbience = next
+    setTimeout(() => {
+      old?.stop()
+      scheduleAmbienceCrossfade()
+    }, 5000)
+  }, fadeAt * 1000)
+}
+
+function playInteraction() {
+  if (isMuted.value) return
+  const src = interactionSrcs[Math.floor(Math.random() * interactionSrcs.length)]!
+  const h = new Howl({ src, volume: 0, rate: 1 })
+  const count = 22
+  const delay = 280
+  for (let i = 0; i < count; i++) {
+    const vol = i === 0 ? 0.5 : 0.2 * Math.pow(0.86, i - 1)
+    const rate = 1 - i * 0.015
+    setTimeout(() => {
+      if (isMuted.value) return
+      const id = h.play()
+      h.volume(vol, id)
+      h.rate(rate, id)
+    }, delay * i)
+  }
+}
+
+function playErrorSound() {
+  if (isMuted.value) return
+  const h = new Howl({ src: ['/effects/error.mp3'], volume: 0.6 })
+  h.play()
+}
+
+/* ── End Howler section ── */
 
 function lerp3(a: [number, number, number], b: [number, number, number], t: number): [number, number, number] {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
@@ -209,12 +195,14 @@ function createTex(c: HTMLCanvasElement): THREE.Texture {
 }
 
 function createLabTexture(contact: ContactLink, scramble: boolean): { canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D } {
+  const cw = Math.round(512 * PLANE_SCALE)
+  const ch = Math.round(200 * PLANE_SCALE)
   const canvas = document.createElement('canvas')
-  canvas.width = 1024
-  canvas.height = 400
+  canvas.width = cw
+  canvas.height = ch
   const ctx = canvas.getContext('2d')!
   ctx.textAlign = 'center'
-  ctx.clearRect(0, 0, 1024, 400)
+  ctx.clearRect(0, 0, cw, ch)
 
   const isSocial = contact.personality === 'social'
   const accentRgb = `rgb(${isSocial ? '204,136,153' : '136,153,204'})`
@@ -223,14 +211,14 @@ function createLabTexture(contact: ContactLink, scramble: boolean): { canvas: HT
   const handle = scramble ? contact.handle.split('').map(c => c === ' ' || c === '@' || c === '.' || c === '/' ? c : SCRAMBLE_CHARS[Math.floor(Math.random() * SCRAMBLE_CHARS.length)]).join('') : contact.handle
 
   ctx.fillStyle = accentRgb
-  ctx.font = 'bold 104px Cinzel, serif'
-  ctx.fillText(label, 512, 112)
+  ctx.font = `bold ${52 * PLANE_SCALE}px Cinzel, serif`
+  ctx.fillText(label, cw / 2, 56 * PLANE_SCALE)
   ctx.fillStyle = scramble ? '#aaaaaa' : '#999999'
-  ctx.font = '48px JetBrains Mono, monospace'
-  ctx.fillText(handle, 512, 220)
+  ctx.font = `${24 * PLANE_SCALE}px JetBrains Mono, monospace`
+  ctx.fillText(handle, cw / 2, 110 * PLANE_SCALE)
   ctx.fillStyle = scramble ? '#666666' : '#555555'
-  ctx.font = '36px JetBrains Mono, monospace'
-  ctx.fillText(`${contact.formula} \u2014 ${contact.formulaName}`, 512, 300)
+  ctx.font = `${18 * PLANE_SCALE}px JetBrains Mono, monospace`
+  ctx.fillText(`${contact.formula} \u2014 ${contact.formulaName}`, cw / 2, 150 * PLANE_SCALE)
   return { canvas, ctx }
 }
 
@@ -287,8 +275,44 @@ function onWheel(e: WheelEvent) {
   lastWheelTime = performance.now()
   if (snapping) snapping = false
   const maxScroll = -LAB_START_Y + (contacts.length - 1) * LAB_SPACING
+  const before = scrollPos
   scrollPos += e.deltaY * 0.025
   scrollPos = Math.max(-0.5, Math.min(maxScroll + 0.5, scrollPos))
+  if (scrollPos === before && e.deltaY !== 0 && (scrollPos <= -0.5 || scrollPos >= maxScroll + 0.5)) {
+    playErrorSound()
+  }
+}
+
+function onTouchStart(e: TouchEvent) {
+  const t = e.touches[0]
+  if (e.touches.length === 1 && t) {
+    touchStartY = t.clientY
+    isTouchScrolling = false
+  }
+}
+
+function onTouchMove(e: TouchEvent) {
+  const t = e.touches[0]
+  if (e.touches.length !== 1 || !t) return
+  const dy = touchStartY - t.clientY
+  if (Math.abs(dy) > 5) {
+    isTouchScrolling = true
+    e.preventDefault()
+    const maxScroll = -LAB_START_Y + (contacts.length - 1) * LAB_SPACING
+    const before = scrollPos
+    scrollPos += dy * 0.02
+    scrollPos = Math.max(-0.5, Math.min(maxScroll + 0.5, scrollPos))
+    if (scrollPos === before && (scrollPos <= -0.5 || scrollPos >= maxScroll + 0.5)) {
+      playErrorSound()
+    }
+    lastWheelTime = performance.now()
+    if (snapping) snapping = false
+    touchStartY = t.clientY
+  }
+}
+
+function onTouchEnd(_e: TouchEvent) {
+  if (!isTouchScrolling) return
 }
 
 function onClickLab(_e: MouseEvent) {
@@ -350,7 +374,6 @@ function tick() {
     rainbowActive = true
     rainbowTimer = now + 5000
     angleAccum = 0
-    playEffect('rainbow')
   }
   if (rainbowActive && now > rainbowTimer) {
     rainbowActive = false
@@ -366,24 +389,8 @@ function tick() {
     turbOverride = 0.7
   }
 
-  if (now - lastMMoveTs > 10000) {
-    if (!wasIdle) crystallizeTimer = now
-    if (crystallizeTimer > 0 && now - crystallizeTimer > 5000 && !crystallizeActive) {
-      crystallizeActive = true
-      playEffect('crystallize')
-    }
-  } else {
-    crystallizeTimer = 0
-    crystallizeActive = false
-  }
-  wasIdle = now - lastMMoveTs > 10000
-
-  if (bubbleActive && now > bubbleTimer) bubbleActive = false
-  if (inswipeActive && now > inswipeTimer) inswipeActive = false
-
   if (mouseVel > 40 && dirChanges > 10 && !earthquakeActive) {
     earthquakeActive = true
-    playEffect('earthquake')
   }
   if (earthquakeActive && mouseVel < 10 && dirChanges < 2) earthquakeActive = false
 
@@ -466,6 +473,7 @@ function tick() {
     if (newHovered) {
       newHovered.isHovered = true
       newHovered.mesh.scale.set(1.2, 1.2, 1)
+      playInteraction()
       ;(newHovered.mesh.material as THREE.MeshBasicMaterial).color.set(0xffffff)
       newHovered.scrambleUntil = now + 500
       const { canvas, ctx } = createLabTexture(newHovered.contact, true)
@@ -510,7 +518,7 @@ function tick() {
 function setupLabPlanes() {
   labGroup = new THREE.Group()
   scene3D.add(labGroup)
-  const geom = new THREE.PlaneGeometry(5.2, 2.0)
+  const geom = new THREE.PlaneGeometry(PLANE_W, PLANE_H)
   const z = 2.5
   const x = 0
 
@@ -540,11 +548,14 @@ onMounted(() => {
 
   renderer = new THREE.WebGLRenderer({ alpha: false, antialias: true, preserveDrawingBuffer: false })
   renderer.setPixelRatio(dpr)
-  renderer.setSize(w, h, false)
+  renderer.setSize(w, h)
   container.value.appendChild(renderer.domElement)
 
   container.value.addEventListener('click', onClickLab)
   container.value.addEventListener('wheel', onWheel, { passive: false })
+  container.value.addEventListener('touchstart', onTouchStart, { passive: true })
+  container.value.addEventListener('touchmove', onTouchMove, { passive: false })
+  container.value.addEventListener('touchend', onTouchEnd, { passive: true })
   window.addEventListener('pointermove', onPointerMove)
 
   renderTarget = new THREE.WebGLRenderTarget(w * dpr, h * dpr, { minFilter: 1006, magFilter: 1006 })
@@ -552,7 +563,7 @@ onMounted(() => {
 
   scene3D = new THREE.Scene()
   cam3D = new THREE.PerspectiveCamera(45, w / h, 0.1, 120)
-  cam3D.position.set(0, 0, 14)
+  cam3D.position.set(0, 0, CAM_Z)
   cam3D.lookAt(0, 0, 0)
 
   const bgGeom = new THREE.PlaneGeometry(120, 120)
@@ -569,8 +580,8 @@ onMounted(() => {
   bgMesh.position.z = -15
   scene3D.add(bgMesh)
 
-  const segW = isMobile ? 36 : 72, segH = isMobile ? 45 : 90
-  const planeGeom = new THREE.PlaneGeometry(9.0, 11.25, segW, segH)
+  const segW = isMobile ? 24 : 72, segH = isMobile ? 30 : 90
+  const planeGeom = new THREE.PlaneGeometry(FACE_W, FACE_H, segW, segH)
   const faceTexture = new THREE.TextureLoader().load(faceUrl)
   faceTexture.colorSpace = THREE.SRGBColorSpace
   faceMat = new THREE.ShaderMaterial({
@@ -589,7 +600,8 @@ onMounted(() => {
   faceMesh.position.set(0, FACE_Y, 0)
   scene3D.add(faceMesh)
 
-  const blobGeom = new THREE.PlaneGeometry(13.5, 16.5, 48, 48)
+  const blobSeg = isMobile ? 32 : 48
+  const blobGeom = new THREE.PlaneGeometry(BLOB_W, BLOB_H, blobSeg, blobSeg)
   blobMat = new THREE.ShaderMaterial({
     vertexShader: noiseGlsl + `
       uniform float uTime; uniform vec2 uMouse; uniform float uBoost;
@@ -633,8 +645,6 @@ onMounted(() => {
   postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat))
 
   window.addEventListener('resize', resize)
-  window.addEventListener('dblclick', onDblClick)
-  window.addEventListener('keydown', onKeyDown)
 
   lastMMoveTs = performance.now()
   lastMX = w / 2
@@ -644,35 +654,16 @@ onMounted(() => {
   rafId = requestAnimationFrame(tick)
 })
 
-function onDblClick(e: MouseEvent) {
-  const target = e.target as HTMLElement | null
-  if (target?.closest('.scene-composer, canvas')) {
-    bubbleActive = true
-    bubbleTimer = performance.now() + 3000
-    playEffect('bubble')
-  }
-}
-
-function onKeyDown(e: KeyboardEvent) {
-  if (e.key.length === 1) {
-    inswipeBuffer += e.key.toLowerCase()
-    if (inswipeBuffer.length > 10) inswipeBuffer = inswipeBuffer.slice(-10)
-    if (inswipeBuffer.includes('inswipe')) {
-      inswipeActive = true
-      inswipeTimer = performance.now() + 3000
-      inswipeBuffer = ''
-      playEffect('inswipe')
-    }
-  }
-}
-
 onUnmounted(() => {
   cancelAnimationFrame(rafId)
   window.removeEventListener('resize', resize)
   window.removeEventListener('pointermove', onPointerMove)
-  if (container.value) container.value.removeEventListener('wheel', onWheel)
-  window.removeEventListener('dblclick', onDblClick)
-  window.removeEventListener('keydown', onKeyDown)
+  if (container.value) {
+    container.value.removeEventListener('wheel', onWheel)
+    container.value.removeEventListener('touchstart', onTouchStart)
+    container.value.removeEventListener('touchmove', onTouchMove)
+    container.value.removeEventListener('touchend', onTouchEnd)
+  }
   if (container.value) {
     container.value.removeEventListener('click', onClickLab)
     if (renderer?.domElement) container.value.removeChild(renderer.domElement)
@@ -688,6 +679,7 @@ onUnmounted(() => {
   postMat?.dispose()
   blobMat?.dispose()
   renderTarget?.dispose()
+  stopAmbience()
   scene3D?.traverse((o: THREE.Object3D) => {
     if (o instanceof THREE.Mesh) {
       o.geometry?.dispose()
@@ -739,6 +731,17 @@ onUnmounted(() => {
       />
     </svg>
   </button>
+  <div
+    v-if="!initiated"
+    class="init-overlay"
+    @click="initiate"
+    @touchstart.prevent="initiate"
+  >
+    <div class="init-content">
+      <p class="init-label">click to initiate</p>
+      <span class="init-pointer">&#x25E2;</span>
+    </div>
+  </div>
 </template>
 
 <style scoped>
@@ -747,6 +750,7 @@ onUnmounted(() => {
   inset: 0;
   z-index: 0;
   background: rgb(3, 3, 8);
+  touch-action: none;
 }
 
 .sound-toggle {
@@ -769,4 +773,42 @@ onUnmounted(() => {
 }
 .sound-toggle:hover { opacity: 0.9; color: oklch(0.92 0.04 160); }
 .sound-toggle.unmuted { opacity: 0.8; color: oklch(0.72 0.15 160); }
+
+.init-overlay {
+  position: fixed; inset: 0; z-index: 200;
+  display: flex; align-items: center; justify-content: center;
+  background: rgb(3, 3, 8);
+  cursor: pointer;
+  user-select: none;
+}
+
+.init-content {
+  display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
+}
+
+.init-label {
+  font: 500 1rem JetBrains Mono, monospace;
+  color: oklch(0.55 0.02 160 / 0.7);
+  letter-spacing: 0.35em;
+  text-transform: uppercase;
+  margin: 0;
+  animation: initPulse 2.2s ease-in-out infinite;
+}
+
+.init-pointer {
+  color: oklch(0.45 0.03 160 / 0.5);
+  font-size: 1.8rem;
+  line-height: 1;
+  animation: initBob 2.2s ease-in-out infinite;
+}
+
+@keyframes initPulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.85; }
+}
+
+@keyframes initBob {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(6px) scale(1.15); }
+}
 </style>

@@ -39,5 +39,36 @@ void main() {
   caustic = caustic * 0.15 * uBoost + 0.85;
   tinted *= caustic;
 
+  /* ── TEST: visible horizontal strip ── */
+  float strip = 1.0 - smoothstep(0.04, 0.05, abs(vUv.y - 0.620));
+
+  float gn = fbm(vec2(t * 0.5, floor(vUv.x * 12.0 + t * 3.0) * 0.15));
+  float glitchOn = smoothstep(0.2, 0.6, gn);
+
+  float hShift = hash(vec2(floor(vUv.y * 12.0 + t * 3.0), floor(t * 0.5)));
+  hShift = (hShift * 2.0 - 1.0) * 0.6;
+
+  vec2 suv = refractedUv + vec2(hShift * glitchOn + sin(t * 4.0 + vUv.y * 30.0) * 0.2, 0.0);
+
+  float rOff = (hash(vec2(floor(t), floor(vUv.y * 15.0))) - 0.5) * 0.04 * glitchOn;
+  float bOff = (hash(vec2(floor(t + 5.0), floor(vUv.y * 15.0))) - 0.5) * 0.04 * glitchOn;
+
+  vec3 stripColor;
+  stripColor.r = texture2D(uFaceTexture, suv + vec2(rOff, 0.0)).r;
+  stripColor.g = texture2D(uFaceTexture, suv + vec2(0.0, rOff * 0.5)).g;
+  stripColor.b = texture2D(uFaceTexture, suv + vec2(bOff, 0.0)).b;
+
+  float bar = step(0.45, hash(vec2(floor(vUv.x * 20.0 + t * 4.0), floor(t * 0.5))));
+  stripColor += bar * 0.5 * glitchOn;
+
+  float invert = step(0.7, hash(vec2(floor(t), floor(vUv.y * 8.0))));
+  stripColor = mix(stripColor, 1.0 - stripColor, invert * glitchOn * 0.4);
+
+  float flash = sin(t * 4.0) * 0.5 + 0.5;
+  stripColor = mix(stripColor, vec3(1.0, 0.1, 0.2), flash * glitchOn * 0.25);
+  stripColor = mix(stripColor, stripColor * vec3(0.4, 0.5, 1.2), 0.5);
+
+  tinted = mix(tinted, stripColor, strip * 0.9);
+
   gl_FragColor = vec4(tinted, alpha);
 }
