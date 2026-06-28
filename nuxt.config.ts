@@ -1,6 +1,13 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
-  modules: ['@nuxt/eslint', '@nuxt/ui'],
+  modules: ['@nuxt/eslint', '@nuxt/ui', 'nuxt-umami'],
+
+  umami: {
+    ignoreLocalhost: true,
+    logErrors: true,
+    host: '',
+    id: ''
+  },
 
   devtools: {
     enabled: true

@@ -46,3 +46,12 @@ Camera far plane: 120. Background plane: 120×120.
 ### Cleanup (June 28, 2026)
 
 Removed stale `app/plugins/tresjs.client.ts` and `@tresjs/core` from `nuxt.config.ts` optimizeDeps. TresJS was replaced by raw Three.js during the composable flattening refactor — the plugin was dead code causing Vercel build failures.
+
+### Analytics (June 28, 2026)
+
+Integrated `nuxt-umami` v3.2.1 for Umami Analytics:
+- Module added to `nuxt.config.ts` with `ignoreLocalhost: true` and `logErrors: true`
+- `host` and `id` configured via env vars `NUXT_UMAMI_HOST` and `NUXT_UMAMI_ID`
+- `.env.example` created with setup instructions
+- Auto page view tracking enabled (default)
+- Composables `umTrackView`, `umTrackEvent`, `umIdentify` auto-imported
