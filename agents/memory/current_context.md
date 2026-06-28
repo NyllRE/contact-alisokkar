@@ -42,3 +42,7 @@ Camera far plane: 120. Background plane: 120×120.
 1. `/sw.js 404s` — Nuxt devtools service worker polling, harmless.
 2. Build chunk over 500KB warning — from Nuxt UI + icon modules.
 3. No reduced-motion fallback (by design).
+
+### Cleanup (June 28, 2026)
+
+Removed stale `app/plugins/tresjs.client.ts` and `@tresjs/core` from `nuxt.config.ts` optimizeDeps. TresJS was replaced by raw Three.js during the composable flattening refactor — the plugin was dead code causing Vercel build failures.

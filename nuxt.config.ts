@@ -33,7 +33,7 @@ export default defineNuxtConfig({
 
   vite: {
     optimizeDeps: {
-      include: ['@tresjs/core', '@vue/devtools-core', '@vue/devtools-kit', 'three']
+      include: ['@vue/devtools-core', '@vue/devtools-kit', 'three']
     }
   },
 

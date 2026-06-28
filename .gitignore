@@ -18,6 +18,12 @@ logs
 .fleet
 .idea
 
+# Build output
+.vercel
+
+# Playwright MCP
+.playwright-mcp
+
 # Local env files
 .env
 .env.*
